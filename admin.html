@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MARISSE - Administration</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #102f23;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+.container {
+    max-width: 600px;
+    margin: auto;
+    padding: 25px;
+}
+
+.logo {
+    text-align: center;
+    color: #e9bc68;
+    margin-bottom: 30px;
+}
+
+.logo-m {
+    font-family: Georgia, serif;
+    font-size: 110px;
+    line-height: 100px;
+    font-weight: bold;
+}
+
+.brand {
+    font-size: 28px;
+    letter-spacing: 7px;
+}
+
+.subtitle {
+    font-family: Georgia, serif;
+    font-size: 19px;
+    margin-top: 7px;
+}
+
+h2, h3 {
+    color: #e9bc68;
+}
+
+.center {
+    text-align: center;
+}
+
+.panel {
+    background: #193d2e;
+    border: 1px solid #50644c;
+    padding: 22px;
+    border-radius: 20px;
+    margin-bottom: 20px;
+}
+
+input {
+    width: 100%;
+    padding: 15px;
+    border: 1px solid #e9bc68;
+    border-radius: 10px;
+    font-size: 16px;
+    margin: 10px 0;
+    background: white;
+    color: #102f23;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    border: none;
+    border-radius: 10px;
+    background: #e9bc68;
+    color: #102f23;
+    font-weight: bold;
+    font-size: 15px;
+    cursor: pointer;
+    margin-top: 10px;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.secondary {
+    background: transparent;
+    color: #e9bc68;
+    border: 1px solid #e9bc68;
+}
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+}
+
+.stat {
+    background: #193d2e;
+    padding: 20px 10px;
+    border-radius: 12px;
+    text-align: center;
+}
+
+.stat strong {
+    display: block;
+    color: #e9bc68;
+    font-size: 28px;
+    margin-bottom: 5px;
+}
+
+.client-row {
+    background: #193d2e;
+    border: 1px solid #50644c;
+    border-radius: 12px;
+    padding: 15px;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+}
+
+.hidden {
+    display: none;
+}
+
+footer {
+    text-align: center;
+    font-size: 12px;
+    color: #e9bc68;
+    margin-top: 30px;
+}
+
+#message {
+    text-align: center;
+    color: #e9bc68;
+    overflow-wrap: anywhere;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="logo">
+        <div class="logo-m">m.</div>
+        <div class="brand">MARISSE</div>
+        <div class="subtitle">Café &amp; Crêpes</div>
+    </div>
+
+    <p id="message" role="status"></p>
+
+    <!-- CONNEXION ADMIN -->
+
+    <section id="adminLogin" class="hidden">
+
+        <div class="panel center">
+
+            <h2>Espace administrateur</h2>
+
+            <form onsubmit="event.preventDefault(); loginAdmin();">
+
+                <input
+                    id="adminEmail"
+                    type="email"
+                    autocomplete="username"
+                    placeholder="Email administrateur"
+                    required>
+
+                <input
+                    id="adminPassword"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Mot de passe"
+                    required>
+
+                <button type="submit">
+                    Accéder au Dashboard
+                </button>
+
+            </form>
+
+        </div>
+
+    </section>
+
+    <!-- DASHBOARD ADMIN -->
+
+    <section id="dashboard" class="hidden">
+
+        <h2>Tableau de bord</h2>
+
+        <div class="stats">
+
+            <div class="stat">
+                <strong id="totalClients">0</strong>
+                Clients
+            </div>
+
+            <div class="stat">
+                <strong id="totalCoffee">0</strong>
+                Cafés validés
+            </div>
+
+            <div class="stat">
+                <strong id="totalRewards">0</strong>
+                Cafés offerts
+            </div>
+
+            <div class="stat">
+                <strong id="completeCards">0</strong>
+                Cartes complètes
+            </div>
+
+        </div>
+
+        <h3>Liste des clients</h3>
+
+        <input
+            id="search"
+            placeholder="Rechercher un client..."
+            oninput="renderDashboard()">
+
+        <button class="secondary"
+            onclick="refreshDashboard()">
+            Actualiser les clients
+        </button>
+
+        <div id="clientList"></div>
+
+        <button class="secondary"
+            onclick="logoutAdmin()">
+            Déconnexion
+        </button>
+
+    </section>
+
+    <footer>
+        MARISSE © 2026<br>
+        Administration privée
+    </footer>
+
+</div>
+
+<script>
+
+const SUPABASE_URL =
+    "https://cueqwotpkzbvsutgaxph.supabase.co";
+
+const SUPABASE_KEY =
+    "sb_publishable_K1AunDC2a8Me95DhVi82Cg_U02h1NmE";
+
+const LIMIT = 10;
+
+const adminDb = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY,
+    {
+        auth: {
+            storageKey: "marisse-admin-session",
+            persistSession: true
+        }
+    }
+);
+
+let clients = [];
+let busy = false;
+
+function message(text = "") {
+
+    document.getElementById("message")
+        .textContent = text;
+
+}
+
+function showSection(section) {
+
+    ["adminLogin", "dashboard"].forEach(id => {
+
+        document.getElementById(id)
+            .classList.toggle("hidden", id !== section);
+
+    });
+
+    message();
+
+}
+
+function updateButtons() {
+
+    document.querySelectorAll("button").forEach(button => {
+
+        button.disabled =
+            busy || button.dataset.blocked === "true";
+
+    });
+
+}
+
+async function execute(task) {
+
+    if (busy) return;
+
+    busy = true;
+
+    message("Chargement...");
+
+    updateButtons();
+
+    try {
+
+        await task();
+
+    } catch (error) {
+
+        message(
+            "Erreur : " +
+            (error.message || String(error))
+        );
+
+    } finally {
+
+        busy = false;
+
+        updateButtons();
+
+    }
+
+}
+
+// VERIFICATION ADMIN
+
+async function isAdmin() {
+
+    const { data, error } =
+        await adminDb.rpc("marisse_is_admin");
+
+    if (error) throw error;
+
+    return data === true;
+
+}
+
+// CONNEXION ADMIN
+
+async function loginAdmin() {
+
+    await execute(async () => {
+
+        const email = document
+            .getElementById("adminEmail")
+            .value.trim();
+
+        const passwordField = document
+            .getElementById("adminPassword");
+
+        const password = passwordField.value;
+
+        if (!email || !password) {
+
+            throw new Error(
+                "Entrez votre email et votre mot de passe."
+            );
+
+        }
+
+        const { error } =
+            await adminDb.auth.signInWithPassword({
+                email,
+                password
+            });
+
+        if (error) throw error;
+
+        passwordField.value = "";
+
+        if (!(await isAdmin())) {
+
+            await adminDb.auth.signOut({
+                scope: "local"
+            });
+
+            throw new Error(
+                "Accès administrateur refusé."
+            );
+
+        }
+
+        await loadAdmin();
+
+    });
+
+}
+
+// CHARGEMENT DASHBOARD
+
+async function loadAdmin() {
+
+    if (!(await isAdmin())) {
+
+        clients = [];
+
+        document.getElementById("clientList")
+            .replaceChildren();
+
+        showSection("adminLogin");
+
+        await adminDb.auth.signOut({
+            scope: "local"
+        });
+
+        throw new Error(
+            "Accès administrateur refusé."
+        );
+
+    }
+
+    const allClients = [];
+
+    const pageSize = 500;
+
+    for (let start = 0; ; start += pageSize) {
+
+        const { data, error } = await adminDb
+            .from("marisse_clients")
+            .select("*")
+            .order("created_at", {
+                ascending: false
+            })
+            .order("id")
+            .range(start, start + pageSize - 1);
+
+        if (error) throw error;
+
+        allClients.push(...data);
+
+        if (data.length < pageSize) break;
+
+    }
+
+    clients = allClients;
+
+    showSection("dashboard");
+
+    renderDashboard();
+
+}
+
+async function refreshDashboard() {
+
+    await execute(loadAdmin);
+
+}
+
+// AFFICHAGE DASHBOARD
+
+function renderDashboard() {
+
+    document.getElementById("totalClients")
+        .textContent = clients.length;
+
+    document.getElementById("totalCoffee")
+        .textContent = clients.reduce(
+            (sum, c) => sum + Number(c.total || 0), 0
+        );
+
+    document.getElementById("totalRewards")
+        .textContent = clients.reduce(
+            (sum, c) => sum + Number(c.rewards || 0), 0
+        );
+
+    document.getElementById("completeCards")
+        .textContent = clients.filter(
+            c => c.stamps === LIMIT
+        ).length;
+
+    const search = document
+        .getElementById("search")
+        .value.toLowerCase().trim();
+
+    const list =
+        document.getElementById("clientList");
+
+    list.innerHTML = "";
+
+    const filtered = clients.filter(c =>
+
+        c.name.toLowerCase().includes(search) ||
+        c.id.toLowerCase().includes(search)
+
+    );
+
+    if (!filtered.length) {
+
+        list.textContent = "Aucun client trouvé.";
+        return;
+
+    }
+
+    filtered.forEach(client => {
+
+        const row =
+            document.createElement("div");
+
+        row.className = "client-row";
+
+        const title =
+            document.createElement("h3");
+
+        title.textContent = client.name;
+
+        row.appendChild(title);
+
+        const id =
+            document.createElement("small");
+
+        id.textContent = client.id;
+
+        row.appendChild(id);
+
+        const count =
+            document.createElement("p");
+
+        count.textContent =
+            client.stamps + "/" + LIMIT + " cafés";
+
+        row.appendChild(count);
+
+        const add =
+            document.createElement("button");
+
+        add.textContent =
+            "+ Valider un café payé";
+
+        add.dataset.blocked =
+            String(client.stamps >= LIMIT);
+
+        add.onclick =
+            () => addStamp(client.id);
+
+        row.appendChild(add);
+
+        const reward =
+            document.createElement("button");
+
+        reward.className = "secondary";
+
+        reward.textContent =
+            "🎁 Valider le café offert";
+
+        reward.dataset.blocked =
+            String(client.stamps !== LIMIT);
+
+        reward.onclick =
+            () => redeem(client.id);
+
+        row.appendChild(reward);
+
+        list.appendChild(row);
+
+    });
+
+    updateButtons();
+
+}
+
+// AJOUTER UN CAFE
+
+async function addStamp(id) {
+
+    await execute(async () => {
+
+        const { error } = await adminDb.rpc(
+            "marisse_add_coffee",
+            { p_client_id: id }
+        );
+
+        if (error) throw error;
+
+        await loadAdmin();
+
+        message("✓ Café validé avec succès.");
+
+    });
+
+}
+
+// CAFE GRATUIT
+
+async function redeem(id) {
+
+    if (busy) return;
+
+    if (!confirm("Confirmer le café offert ?")) {
+
+        return;
+
+    }
+
+    await execute(async () => {
+
+        const { error } = await adminDb.rpc(
+            "marisse_redeem",
+            { p_client_id: id }
+        );
+
+        if (error) throw error;
+
+        await loadAdmin();
+
+        message("✓ Café offert validé.");
+
+    });
+
+}
+
+// DECONNEXION
+
+async function logoutAdmin() {
+
+    await execute(async () => {
+
+        const { error } =
+            await adminDb.auth.signOut({
+                scope: "local"
+            });
+
+        if (error) throw error;
+
+        clients = [];
+
+        document.getElementById("clientList")
+            .replaceChildren();
+
+        document.getElementById("search").value = "";
+
+        document.getElementById("adminPassword")
+            .value = "";
+
+        showSection("adminLogin");
+
+    });
+
+}
+
+// DEMARRAGE AUTOMATIQUE
+
+async function init() {
+
+    await execute(async () => {
+
+        const { data, error } =
+            await adminDb.auth.getSession();
+
+        if (error) throw error;
+
+        if (data.session) {
+
+            if (await isAdmin()) {
+
+                await loadAdmin();
+                return;
+
+            }
+
+            await adminDb.auth.signOut({
+                scope: "local"
+            });
+
+        }
+
+        showSection("adminLogin");
+
+    });
+
+}
+
+showSection("adminLogin");
+
+init();
+
+</script>
+
+</body>
+</html>

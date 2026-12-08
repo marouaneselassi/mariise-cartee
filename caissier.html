@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MARISSE - Caisse</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{
+margin:0;
+background:#102f23;
+color:white;
+font-family:Arial,sans-serif;
+}
+.container{
+max-width:450px;
+margin:auto;
+padding:24px;
+}
+.logo{
+text-align:center;
+color:#e9bc68;
+margin-bottom:25px;
+}
+.m{
+font-family:Georgia,serif;
+font-size:95px;
+font-weight:bold;
+}
+.brand{
+font-size:28px;
+letter-spacing:7px;
+}
+.panel{
+background:#193d2e;
+border:1px solid #50644c;
+border-radius:22px;
+padding:22px;
+margin-bottom:18px;
+text-align:center;
+}
+h2{color:#e9bc68}
+input,button{
+width:100%;
+padding:16px;
+border-radius:12px;
+font-size:16px;
+margin:8px 0;
+}
+input{
+border:1px solid #e9bc68;
+}
+button{
+background:#e9bc68;
+color:#102f23;
+border:none;
+font-weight:bold;
+cursor:pointer;
+}
+button:disabled{opacity:.5}
+.secondary{
+background:transparent;
+border:1px solid #e9bc68;
+color:#e9bc68;
+}
+.hidden{display:none!important}
+.counter{
+font-size:55px;
+color:#e9bc68;
+font-weight:bold;
+}
+.stamps{
+display:grid;
+grid-template-columns:repeat(5,1fr);
+gap:10px;
+margin:20px 0;
+}
+.stamp{
+aspect-ratio:1;
+border:2px solid #e9bc68;
+border-radius:50%;
+display:flex;
+align-items:center;
+justify-content:center;
+font-size:22px;
+}
+.filled{
+background:#e9bc68;
+color:#102f23;
+}
+.success{
+background:#247447;
+padding:20px;
+border-radius:12px;
+font-size:22px;
+font-weight:bold;
+}
+#reader{
+width:100%;
+overflow:hidden;
+border-radius:12px;
+}
+#message{
+text-align:center;
+color:#e9bc68;
+overflow-wrap:anywhere;
+}
+footer{
+text-align:center;
+color:#e9bc68;
+font-size:12px;
+margin-top:25px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="logo">
+<div class="m">m.</div>
+<div class="brand">MARISSE</div>
+<p>ESPACE CAISSE</p>
+</div>
+
+<p id="message" role="status"></p>
+
+<section id="loginPanel" class="panel">
+<h2>Connexion caisse</h2>
+
+<form id="loginForm">
+<input id="email" type="email"
+placeholder="Email" required>
+
+<input id="password" type="password"
+placeholder="Mot de passe" required>
+
+<button type="submit">Se connecter</button>
+</form>
+</section>
+
+<section id="caisse" class="hidden">
+
+<div class="panel">
+<h2>Scanner une carte</h2>
+
+<p>Scannez après le paiement du café.</p>
+
+<button id="scanButton" onclick="startScanner()">
+📷 Scanner le QR Code
+</button>
+
+<div id="reader"></div>
+
+<button id="stopButton"
+class="secondary hidden"
+onclick="stopScanner()">
+Fermer la caméra
+</button>
+</div>
+
+<div id="clientPanel" class="panel hidden">
+
+<div id="successMessage"
+class="success hidden">
+✓ Café validé
+</div>
+
+<h2 id="clientName"></h2>
+
+<div id="counter" class="counter"></div>
+
+<div id="stamps" class="stamps"></div>
+
+<p id="remaining"></p>
+
+<button id="rewardButton"
+class="hidden"
+onclick="redeemCoffee()">
+🎁 Valider le café offert
+</button>
+
+<button onclick="startScanner()">
+📷 Client suivant
+</button>
+
+</div>
+
+<button class="secondary"
+onclick="logout()">
+Déconnexion
+</button>
+
+</section>
+
+<footer>MARISSE © 2026</footer>
+
+</div>
+
+<script>
+
+const db = window.supabase.createClient(
+"https://cueqwotpkzbvsutgaxph.supabase.co",
+"sb_publishable_K1AunDC2a8Me95DhVi82Cg_U02h1NmE",
+{
+auth:{
+storageKey:"marisse-caisse-session",
+persistSession:true
+}
+}
+);
+
+let scanner = null;
+let locked = true;
+let busy = false;
+let currentClient = null;
+
+const el = id => document.getElementById(id);
+
+function show(id){
+el(id).classList.remove("hidden");
+}
+
+function hide(id){
+el(id).classList.add("hidden");
+}
+
+function message(text){
+el("message").textContent = text;
+}
+
+function setBusy(value){
+busy = value;
+document.querySelectorAll("button")
+.forEach(b => b.disabled = value);
+}
+
+async function checkCashier(){
+const {data,error} =
+await db.rpc("marisse_is_cashier");
+
+if(error) throw error;
+return data === true;
+}
+
+async function openCaisse(){
+if(!(await checkCashier())){
+await db.auth.signOut({scope:"local"});
+throw new Error("Accès caisse refusé.");
+}
+
+hide("loginPanel");
+show("caisse");
+message("Caisse prête.");
+}
+
+el("loginForm").addEventListener(
+"submit",async event => {
+
+event.preventDefault();
+if(busy) return;
+setBusy(true);
+
+try{
+
+const {error} =
+await db.auth.signInWithPassword({
+email:el("email").value.trim(),
+password:el("password").value
+});
+
+if(error) throw error;
+
+el("password").value = "";
+
+await openCaisse();
+
+}catch(error){
+message("Erreur : "+error.message);
+}finally{
+setBusy(false);
+}
+});
+
+async function startScanner(){
+
+if(busy || scanner) return;
+
+setBusy(true);
+locked = true;
+currentClient = null;
+
+hide("clientPanel");
+message("Ouverture de la caméra...");
+
+try{
+
+if(!(await checkCashier())){
+throw new Error("Accès refusé.");
+}
+
+scanner = new Html5Qrcode("reader");
+
+await scanner.start(
+{facingMode:"environment"},
+{fps:10,qrbox:220},
+onScan,
+()=>{}
+);
+
+hide("scanButton");
+show("stopButton");
+
+message("Présentez le QR Code du client.");
+
+locked = false;
+
+}catch(error){
+
+if(scanner){
+try{
+if(scanner.isScanning)
+await scanner.stop();
+scanner.clear();
+}catch(e){}
+}
+
+scanner = null;
+show("scanButton");
+hide("stopButton");
+
+message("Erreur caméra : "+
+(error.message || String(error)));
+
+}finally{
+setBusy(false);
+}
+}
+
+async function stopScanner(){
+
+locked = true;
+
+if(scanner){
+
+if(scanner.isScanning){
+await scanner.stop();
+}
+
+scanner.clear();
+scanner = null;
+
+}
+
+show("scanButton");
+hide("stopButton");
+}
+
+async function onScan(text){
+
+if(locked || busy) return;
+
+locked = true;
+setBusy(true);
+
+try{
+
+await stopScanner();
+
+const match = text.trim().match(
+/^MARISSE:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+);
+
+if(!match){
+throw new Error("QR Code MARISSE invalide.");
+}
+
+message("Validation automatique...");
+
+const {data,error} =
+await db.rpc("marisse_cashier_scan",{
+p_client_id:match[1],
+p_operation_id:crypto.randomUUID()
+});
+
+if(error) throw error;
+
+const result = Array.isArray(data)
+? data[0] : data;
+
+if(!result || !result.client){
+throw new Error("Client introuvable.");
+}
+
+currentClient = result.client;
+
+renderClient(
+currentClient,
+result.added === true
+);
+
+if(result.added){
+
+message("✓ Café enregistré.");
+
+if(navigator.vibrate)
+navigator.vibrate(150);
+
+}else{
+
+message("Aucun café ajouté : carte complète.");
+
+}
+
+}catch(error){
+
+message("Erreur : "+error.message);
+
+}finally{
+setBusy(false);
+}
+}
+
+function renderClient(client,added){
+
+show("clientPanel");
+hide("successMessage");
+hide("rewardButton");
+
+if(added) show("successMessage");
+
+el("clientName").textContent = client.name;
+
+const count = Math.min(
+10,Math.max(0,Number(client.stamps)||0)
+);
+
+el("counter").textContent = count+"/10";
+el("stamps").innerHTML = "";
+
+for(let i=0;i<10;i++){
+
+const stamp = document.createElement("div");
+
+stamp.className =
+i<count ? "stamp filled" : "stamp";
+
+stamp.textContent =
+i<count ? "✓" : "☕";
+
+el("stamps").appendChild(stamp);
+
+}
+
+if(count===10){
+
+el("remaining").textContent =
+"🎁 Café offert disponible !";
+
+show("rewardButton");
+
+}else{
+
+el("remaining").textContent =
+"Encore "+(10-count)+" café(s).";
+
+}
+}
+
+async function redeemCoffee(){
+
+if(busy || !currentClient) return;
+
+if(!confirm("Confirmer le café offert ?"))
+return;
+
+setBusy(true);
+
+try{
+
+const {data,error} =
+await db.rpc("marisse_cashier_redeem",{
+p_client_id:currentClient.id
+});
+
+if(error) throw error;
+
+currentClient = data;
+
+renderClient(currentClient,false);
+
+message("🎁 Café offert validé.");
+
+}catch(error){
+
+message("Erreur : "+error.message);
+
+}finally{
+setBusy(false);
+}
+}
+
+async function logout(){
+
+if(busy) return;
+
+try{
+
+await stopScanner();
+
+const {error} =
+await db.auth.signOut({scope:"local"});
+
+if(error) throw error;
+
+location.reload();
+
+}catch(error){
+message(error.message);
+}
+}
+
+async function initialize(){
+
+try{
+
+const {data,error} =
+await db.auth.getSession();
+
+if(error) throw error;
+
+if(data.session){
+await openCaisse();
+}
+
+}catch(error){
+message(error.message);
+}
+}
+
+initialize();
+
+</script>
+
+</body>
+</html> 
